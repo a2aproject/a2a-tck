@@ -50,13 +50,17 @@ published here.
 
 `R1-001` is a control on the corpus setup itself: its input is the section's **current**
 worked example (post-a2aproject/A2A#2319) and its expected bytes are, byte for byte, the
-canonical form the specification prints for that card. Because the card carries every
-REQUIRED field, the two resolutions coincide on it, so it is not a pair member: what it
-separates is the rule-1 family from the two other byte strings in circulation —
-`served-as-is`, which keeps the non-REQUIRED empty `capabilities.extensions` (447 bytes),
-and `prune-empty`, which additionally drops the explicitly-set optional `streaming` and
-`pushNotifications` (370 bytes). The pre-#2319 fragment, whose bytes are no longer printed
-anywhere, is `R1-006`.
+canonical form the specification prints for that card — 431 bytes, `27aa442d…`, which
+both oracles produce and which `a2a-sdk` 1.2.1 and `@a2a-js/sdk` 1.3.0 also produce
+through their own canonicalizers (measured 2026-12-09).
+
+Because the card carries every REQUIRED field and no value sitting at a type default,
+the two resolutions coincide on it, so it is not a pair member, and it does **not**
+separate rule 1 from `prune-empty` either: those agree here too. What it separates is
+`served-as-is`, which keeps the non-REQUIRED empty `capabilities.extensions` and gives
+447 bytes. A reading that also drops `false`/`0` would give 370, but no implementation
+ships that. The pre-#2319 fragment, whose bytes are no longer printed anywhere, is
+`R1-006`.
 
 ## Settled names
 
@@ -102,10 +106,11 @@ Cross-checks independent of those oracles:
   prints for its own worked example (section 8.4.1, as replaced by
   a2aproject/A2A#2319), so the corpus setup is checkable against the spec text and not
   only against implementations.
-- `R1-001`'s input is also reproduced by a2a-go's re-serializing path
-  (`a2a.AgentCard` -> `json.Marshal` -> JCS) at `a2a-go/v2` `1f826801`, i.e. an official
-  SDK reaches the same 431 bytes from the same card without consulting this corpus,
-  2026-12-08.
+- `R1-001`'s expected bytes were reached independently by official SDK canonicalizers on
+  the same input: `a2a-sdk` 1.2.1 (`MessageToDict` -> `_clean_empty` -> JCS) and
+  `@a2a-js/sdk` 1.3.0 (`canonicalizeAgentCard`), both 431 / `27aa442d…`, and by a2a-go's
+  re-serializing path at `a2a-go/v2` `1f826801`, 2026-12-09. What does **not** reach them
+  is a2a-go's shipped resolver path, which canonicalizes the served bytes and gives 447.
 
 Provenance of the spec facts used here: `docs/specification.md` at commit
 `33e0c1a62d5d` (2026-12-04), section 8.4.1 rule text unchanged since `f63dbb482719`,
