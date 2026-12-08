@@ -324,7 +324,9 @@ class TestMultiTurn:
         """CORE-MULTI-006: SendMessage with taskId + wrong contextId returns error."""
         req = CORE_MULTI_006
         client = get_client(transport_clients, transport, compatibility_collector=compatibility_collector, req=req)
-        info = create_completed_task(client)
+        # A terminal task rejects any message, so use one that still accepts
+        # messages: the only reason left to reject is the contextId mismatch.
+        info = create_working_task(client)
 
         # Send with a deliberately wrong contextId
         msg = {
