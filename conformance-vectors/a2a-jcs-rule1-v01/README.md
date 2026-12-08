@@ -9,10 +9,18 @@ proper and the `signatures`-exclusion rule — is `conformance-vectors/a2a-jcs-v
 
 Rule 1 is under-determined as written for one case: a **REQUIRED** field that is
 **absent from the input**. The section says REQUIRED fields "MUST always be present,
-even if the field value matches the default", but its own worked example omits four
-REQUIRED fields (`supportedInterfaces`, `version`, `defaultInputModes`,
-`defaultOutputModes`) and prints a canonical form without them. Discussion:
-a2aproject/A2A#2122.
+even if the field value matches the default", which reads as an obligation to
+materialise them; it does not say what an implementation canonicalises when the input
+does not carry them. Discussion: a2aproject/A2A#2122.
+
+Until 2026-10-12 the section's own worked example was itself an instance of that case:
+it omitted four REQUIRED fields (`supportedInterfaces`, `version`, `defaultInputModes`,
+`defaultOutputModes`) and printed a canonical form without them. It was replaced
+(a2aproject/A2A#2319, closing a2aproject/A2A#2318) by a valid card that carries every
+REQUIRED field, so **the example no longer decides the question either way** — it is
+reproduced identically under both resolutions. The question is now carried by `s2` in
+the Layer C corpus and by `R1-003`/`R1-004` and `R1-006` here, all of them synthetic
+inputs.
 
 A byte-level corpus cannot decide that question, and it should not pretend to. What it
 can do — and what this corpus does — is **pin the bytes each candidate resolution
@@ -29,7 +37,7 @@ Each vector carries a `resolution` field naming the reading it encodes:
 | `inject-required-defaults` | Materialise the REQUIRED set before canonicalization, unconditionally (`""` / `[]` per type). |
 | `strict-presence-validation` | Refuse an input lacking REQUIRED fields (`MUST-REJECT`). |
 
-Vectors are grouped in **pairs with the same input** (`R1-001`/`R1-002`,
+Vectors are grouped in **pairs with the same input** (`R1-006`/`R1-002`,
 `R1-003`/`R1-004`) whose expectations are mutually exclusive: exactly one of each pair
 applies once the wording is settled. `R1-REJECT-005` carries the third reading.
 
@@ -37,12 +45,18 @@ Because of that, **this tree is not consumable by a runner that requires every v
 pass**: a pair's two expectations cannot both hold, and which one holds is a decision
 about the wording, not about the bytes. A consumer selects the resolution in force and
 enrols the vectors carrying it (plus `R1-REJECT-005` when the wording is
-`strict-presence-validation`), which is why no corpus-wide digest over all five vectors is
+`strict-presence-validation`), which is why no corpus-wide digest over all six vectors is
 published here.
 
-`R1-001` is a control on the corpus setup itself: its input is the section's own
-fragment and its expected bytes are, byte for byte, the canonical form the
-specification prints for that fragment.
+`R1-001` is a control on the corpus setup itself: its input is the section's **current**
+worked example (post-a2aproject/A2A#2319) and its expected bytes are, byte for byte, the
+canonical form the specification prints for that card. Because the card carries every
+REQUIRED field, the two resolutions coincide on it, so it is not a pair member: what it
+separates is the rule-1 family from the two other byte strings in circulation —
+`served-as-is`, which keeps the non-REQUIRED empty `capabilities.extensions` (447 bytes),
+and `prune-empty`, which additionally drops the explicitly-set optional `streaming` and
+`pushNotifications` (370 bytes). The pre-#2319 fragment, whose bytes are no longer printed
+anywhere, is `R1-006`.
 
 ## Settled names
 
@@ -85,9 +99,16 @@ Cross-checks independent of those oracles:
 - The Layer A author (a2aproject/a2a-tck#228) re-canonicalized all four expected outputs
   under that corpus's canonicalizer on 2026-10-05; each re-canonicalizes to itself.
 - `R1-001`'s expected bytes are, byte for byte, the canonical form the specification
-  prints for its own worked example (section 8.4.1), so the corpus setup is checkable
-  against the spec text and not only against implementations.
+  prints for its own worked example (section 8.4.1, as replaced by
+  a2aproject/A2A#2319), so the corpus setup is checkable against the spec text and not
+  only against implementations.
+- `R1-001`'s input is also reproduced by a2a-go's re-serializing path
+  (`a2a.AgentCard` -> `json.Marshal` -> JCS) at `a2a-go/v2` `1f826801`, i.e. an official
+  SDK reaches the same 431 bytes from the same card without consulting this corpus,
+  2026-12-08.
 
 Provenance of the spec facts used here: `docs/specification.md` at commit
-`f63dbb482719`; the REQUIRED set is transcribed from the proto annotations in
-`specification/a2a.proto` (`AgentCard`), not from prose.
+`33e0c1a62d5d` (2026-12-04), section 8.4.1 rule text unchanged since `f63dbb482719`,
+worked example as replaced by a2aproject/A2A#2319 (`blob 213a988862c0`); the REQUIRED
+set is transcribed from the proto annotations in `specification/a2a.proto` (`AgentCard`),
+not from prose.

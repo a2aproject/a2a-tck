@@ -3,7 +3,7 @@
   "suite": "a2a-agent-card-field-presence-conformance",
   "specRef": "https://a2a-protocol.org/latest/specification/#841-canonicalization-requirements",
   "layer": "field-presence",
-  "scope": "Layer B only (spec section 8.4.1 rule 1: field presence and default-value handling). Layer A (RFC 8785 canonicalization + a2a signatures-exclusion) lives in a2a-jcs-v01. Rule 1 is under-determined as written on one point - what to do when a REQUIRED field is absent from the input - so these vectors are organised as one expectation per candidate resolution rather than as a single answer.",
+  "scope": "Layer B only (spec section 8.4.1 rule 1: field presence and default-value handling). Layer A (RFC 8785 canonicalization + a2a signatures-exclusion) lives in a2a-jcs-v01. Rule 1 is under-determined as written on one point - what to do when a REQUIRED field is absent from the input - so these vectors are organised as one expectation per candidate resolution rather than as a single answer. The section's worked example was replaced on 2026-10-12 (a2aproject/A2A#2319) with a card that carries every REQUIRED field; that replacement removed the example as an instance of the open question but left the question itself open.",
   "companion_corpus": "conformance-vectors/a2a-jcs-v01",
   "open_question": "https://github.com/a2aproject/A2A/issues/2122",
   "resolutions": {
@@ -27,17 +27,17 @@
     "gowebpki/jcs (Go, v1.0.1)"
   ],
   "counts": {
-    "accept": 4,
+    "accept": 5,
     "reject": 1,
-    "total": 5
+    "total": 6
   },
   "groups": [
     "r1-field-presence"
   ],
   "spec_provenance": {
-    "text": "a2aproject/A2A docs/specification.md at f63dbb482719",
+    "text": "a2aproject/A2A docs/specification.md at 33e0c1a62d5d (2026-12-04); section 8.4.1 example as replaced by #2319 (blob 213a988862c0), rule text unchanged since f63dbb482719",
     "required_set": "a2aproject/A2A specification/a2a.proto, AgentCard: name, description, supported_interfaces, version, capabilities, default_input_modes, default_output_modes, skills",
-    "note": "The REQUIRED set above is transcribed from the proto annotations, not from prose."
+    "note": "The REQUIRED set above is transcribed from the proto annotations, not from prose. Revision 2026-12-09: R1-001 re-pointed to the post-#2319 example (its printed canonical form is now reproducible byte for byte by both resolutions); the pre-#2319 fragment moved unchanged to R1-006."
   },
   "targets": {
     "agent-card-canonicalization-input": {
@@ -50,13 +50,13 @@
         "RFC8785-3.2.2.3",
         "RFC8785-3.2.3"
       ],
-      "vectors": 5
+      "vectors": 6
     }
   },
   "vectors": [
     {
       "path": "r1-field-presence/R1-001.json",
-      "sha256": "bfc955f9e700eec599047325ea7972034135ee836a0d6c350ef5adecbc51c430"
+      "sha256": "8066179871589e93750baf6bcd71f589bc212551fd3c2900caf4bacf2fe544ee"
     },
     {
       "path": "r1-field-presence/R1-002.json",
@@ -69,6 +69,10 @@
     {
       "path": "r1-field-presence/R1-004.json",
       "sha256": "b156a38c79377ed09b2927192439ab4a51a03e42d6c89ff0205215732fe7f7e3"
+    },
+    {
+      "path": "r1-field-presence/R1-006.json",
+      "sha256": "bbd07acdf86c858f5d6ee97406036db4e4836314bea14d7f34a0f29583445c52"
     },
     {
       "path": "r1-field-presence/R1-REJECT-005.json",
