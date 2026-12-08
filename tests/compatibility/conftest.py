@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from tck.reporting.collector import CompatibilityCollector
+from tck.transport._helpers import supports_protocol_version
 from tck.transport.grpc_client import GrpcClient
 from tck.transport.http_json_client import HttpJsonClient
 from tck.transport.jsonrpc_client import JsonRpcClient
@@ -126,8 +127,10 @@ def transport_clients(
 
     Each interface declares a ``protocolBinding`` (JSONRPC / GRPC / HTTP+JSON)
     and a ``url`` where that transport is available.  Clients are created using
-    the per-interface URL.  When multiple interfaces share the same binding,
-    the first one wins (per the spec's preference-order rule).
+    the per-interface URL.  Interfaces declared for a protocol version other
+    than the one the TCK sends are skipped.  When multiple remaining interfaces
+    share the same binding, the first one wins (per the spec's preference-order
+    rule).
 
     The ``--transport`` CLI option further restricts which transports are used.
     """
@@ -153,6 +156,11 @@ def transport_clients(
         entry = _PROTOCOL_BINDING_MAP.get(binding)
         if entry is None:
             continue  # Unknown binding, skip
+
+        # The clients send A2A-Version: A2A_VERSION, so an interface declared
+        # for another version (e.g. 0.3) is not one the TCK can test.
+        if not supports_protocol_version(iface.get("protocolVersion")):
+            continue
 
         transport_name, client_class = entry
 
