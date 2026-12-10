@@ -60,6 +60,10 @@ HTTP_GET = "GET"
 HTTP_POST = "POST"
 HTTP_DELETE = "DELETE"
 
+# Preferred media type for the HTTP+JSON binding (spec Section 11.1).
+HTTP_JSON_CONTENT_TYPE = "application/a2a+json"
+STANDARD_BINDINGS = frozenset({"JSONRPC", "GRPC", "HTTP+JSON"})
+
 # REST URL path constants.
 PATH_MESSAGE_SEND = "/message:send"
 PATH_MESSAGE_STREAM = "/message:stream"
@@ -245,6 +249,16 @@ class ErrorBinding:
     http_status: int
     grpc_status: str
     reason: str | None = None
+    alternate_http_statuses: tuple[int, ...] = ()
+    alternate_grpc_statuses: tuple[str, ...] = ()
+
+    def accepted_http_statuses(self) -> tuple[int, ...]:
+        """Return the 1.0.1 and compatible 1.0.0 HTTP mappings."""
+        return (self.http_status, *self.alternate_http_statuses)
+
+    def accepted_grpc_statuses(self) -> tuple[str, ...]:
+        """Return the 1.0.1 and compatible 1.0.0 gRPC mappings."""
+        return (self.grpc_status, *self.alternate_grpc_statuses)
 
     def expected_code(self, transport: str) -> int | str | None:
         """Return the expected error code for the given transport."""
@@ -269,41 +283,46 @@ TASK_NOT_FOUND_ERROR = ErrorBinding(
 TASK_NOT_CANCELABLE_ERROR = ErrorBinding(
     name="TaskNotCancelableError",
     jsonrpc_code=-32002,
-    http_status=409,
+    http_status=400,
     grpc_status="FAILED_PRECONDITION",
     reason="TASK_NOT_CANCELABLE",
+    alternate_http_statuses=(409,),
 )
 
 PUSH_NOTIFICATION_NOT_SUPPORTED_ERROR = ErrorBinding(
     name="PushNotificationNotSupportedError",
     jsonrpc_code=-32003,
     http_status=400,
-    grpc_status="UNIMPLEMENTED",
+    grpc_status="FAILED_PRECONDITION",
     reason="PUSH_NOTIFICATION_NOT_SUPPORTED",
+    alternate_grpc_statuses=("UNIMPLEMENTED",),
 )
 
 UNSUPPORTED_OPERATION_ERROR = ErrorBinding(
     name="UnsupportedOperationError",
     jsonrpc_code=-32004,
     http_status=400,
-    grpc_status="UNIMPLEMENTED",
+    grpc_status="FAILED_PRECONDITION",
     reason="UNSUPPORTED_OPERATION",
+    alternate_grpc_statuses=("UNIMPLEMENTED",),
 )
 
 CONTENT_TYPE_NOT_SUPPORTED_ERROR = ErrorBinding(
     name="ContentTypeNotSupportedError",
     jsonrpc_code=-32005,
-    http_status=415,
+    http_status=400,
     grpc_status="INVALID_ARGUMENT",
     reason="CONTENT_TYPE_NOT_SUPPORTED",
+    alternate_http_statuses=(415,),
 )
 
 INVALID_AGENT_RESPONSE_ERROR = ErrorBinding(
     name="InvalidAgentResponseError",
     jsonrpc_code=-32006,
-    http_status=502,
+    http_status=500,
     grpc_status="INTERNAL",
     reason="INVALID_AGENT_RESPONSE",
+    alternate_http_statuses=(502,),
 )
 
 EXTENDED_AGENT_CARD_NOT_CONFIGURED_ERROR = ErrorBinding(
@@ -326,8 +345,9 @@ VERSION_NOT_SUPPORTED_ERROR = ErrorBinding(
     name="VersionNotSupportedError",
     jsonrpc_code=-32009,
     http_status=400,
-    grpc_status="UNIMPLEMENTED",
+    grpc_status="FAILED_PRECONDITION",
     reason="VERSION_NOT_SUPPORTED",
+    alternate_grpc_statuses=("UNIMPLEMENTED",),
 )
 
 # Standard JSON-RPC errors (no ErrorInfo reason or gRPC mapping)
@@ -389,3 +409,20 @@ ERROR_BINDINGS: dict[str, ErrorBinding] = {
 
 # Set of A2A error reasons (excludes standard JSON-RPC errors which have no reason).
 A2A_ERROR_REASONS: set[str] = {e.reason for e in ERROR_BINDINGS.values() if e.reason is not None}
+
+
+def describe_error_mappings(transport: str) -> str:
+    """Render accepted A2A error mappings for requirement descriptions."""
+    mappings = []
+    for binding in ERROR_BINDINGS.values():
+        if binding.reason is not None:
+            code = binding.expected_code(transport)
+            if code is None or code == "":
+                raise ValueError(f"No {transport} mapping for {binding.name}")
+            codes = (code,)
+            if transport == "grpc":
+                codes = binding.accepted_grpc_statuses()
+            elif transport == "http_json":
+                codes = binding.accepted_http_statuses()
+            mappings.extend(f"{binding.name}={value}" for value in codes)
+    return ", ".join(mappings)

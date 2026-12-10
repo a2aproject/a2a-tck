@@ -35,6 +35,11 @@ Run a specific transport:
 
 Compatibility reports are generated in the `reports/` directory after every run.
 
+The HTTP+JSON media-type recommendation defaults to the vendored 1.0.1 release.
+To check the 1.0.0 media type (`application/json`) instead, use
+`--media-type-spec-version 1.0.0`. This option only changes the media-type
+check; it does not select a different specification for the rest of the TCK.
+
 ## CLI Reference
 
 ```
@@ -103,6 +108,14 @@ Reports are always generated in the `reports/` directory after every run:
 | Compatibility HTML | `reports/compatibility.html` | Self-contained HTML report with executive summary, agent card details, and test results |
 | pytest HTML | `reports/tck_report.html` | Standard pytest-html report |
 | JUnit XML | `reports/junitreport.xml` | JUnit XML for CI integration |
+
+Scores describe **automated checks**. Requirements tagged `not-automatable`
+(such as signed-card verification and client tenant propagation) appear as
+`MANUAL`, with a pending-verification list in console, HTML and JSON reports.
+They are excluded from automated percentages and never count as passes.
+`NOT TESTED` automated requirements still lower the score, including when the
+SUT was unreachable. A 100% automated score does not establish full conformance
+while manual obligations remain pending.
 
 ## SUT Code Generation
 
