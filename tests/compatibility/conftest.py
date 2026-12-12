@@ -127,8 +127,8 @@ def transport_clients(
 
     Each interface declares a ``protocolBinding`` (JSONRPC / GRPC / HTTP+JSON)
     and a ``url`` where that transport is available.  Clients are created using
-    the per-interface URL.  Interfaces declared for a protocol version other
-    than the one the TCK sends are skipped.  When multiple remaining interfaces
+    the per-interface URL.  Interfaces whose declared protocol version cannot
+    serve the one the TCK sends are skipped.  When multiple remaining interfaces
     share the same binding, the first one wins (per the spec's preference-order
     rule).
 
@@ -157,8 +157,8 @@ def transport_clients(
         if entry is None:
             continue  # Unknown binding, skip
 
-        # The clients send A2A-Version: A2A_VERSION, so an interface declared
-        # for another version (e.g. 0.3) is not one the TCK can test.
+        # The clients send A2A-Version: A2A_VERSION, so an interface that
+        # cannot serve it (e.g. one declared for 0.3) is not one the TCK can test.
         if not supports_protocol_version(iface.get("protocolVersion")):
             continue
 
@@ -174,9 +174,11 @@ def transport_clients(
 
     if not clients:
         declared = [iface.get("protocolBinding", "?") for iface in interfaces]
+        versions = [iface.get("protocolVersion", "?") for iface in interfaces]
         pytest.fail(
             f"No usable transports after filtering.  "
             f"Agent card declares: {declared}.  "
+            f"Declared protocolVersion: {versions}.  "
             f"--transport filter: {raw!r}"
         )
 
