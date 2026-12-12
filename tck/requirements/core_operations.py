@@ -625,6 +625,7 @@ CORE_OPERATIONS_REQUIREMENTS: list[RequirementSpec] = [
         ),
         operation=OperationType.SEND_MESSAGE,
         binding=SEND_MESSAGE_BINDING,
+        proto_response_type="SendMessageResponse",
         expected_behavior="Task contains server-generated unique taskId",
         spec_url=f"{SPEC_BASE}342-task-identifier-semantics",
         tags=[CORE, MULTI_TURN, TASK_ID],

@@ -45,7 +45,7 @@ class JSONSchemaValidator:
 
     Example:
         >>> validator = JSONSchemaValidator(Path("specification/a2a.json"))
-        >>> result = validator.validate({"id": "123", "status": {}}, "Task")
+        >>> result = validator.validate({"id": "123", "status": {"state": "TASK_STATE_WORKING"}}, "Task")
         >>> print(result.valid)
         True
     """
@@ -64,11 +64,49 @@ class JSONSchemaValidator:
         with schema_path.open() as f:
             self._schema = json.load(f)
 
+        if self._schema.get("title") == "A2A Protocol Schemas" and self._schema.get("version") == "v1":
+            self._apply_send_message_constraints()
+
         # Build a mapping from $ref values to definition names
         self._ref_to_definition = self._build_ref_mapping()
 
         # Pre-resolve the schema for validation
         self._resolved_schema = self._resolve_all_refs(self._schema)
+
+    def _apply_send_message_constraints(self) -> None:
+        """Restore field presence rules omitted by the proto-to-JSON generator.
+
+        Apply these before resolving references so nested objects use the
+        same rules as standalone ones. Only Part.content and the response
+        payload require exactly one choice here.
+        """
+        from google.api import field_behavior_pb2
+
+        from specification.generated import a2a_pb2
+
+        definitions = self._schema.get("definitions", {})
+        for name in ("Send Message Response", "Task", "Task Status", "Message", "Artifact", "Part"):
+            definition = definitions.get(name, {})
+            properties = definition.get("properties", {})
+            descriptor = a2a_pb2.DESCRIPTOR.message_types_by_name[name.replace(" ", "")]
+            # A different revision may use the same name for a different shape.
+            if not all(field.json_name in properties for field in descriptor.fields):
+                continue
+            required = []
+            for field_desc in descriptor.fields:
+                behaviors = field_desc.GetOptions().Extensions[field_behavior_pb2.field_behavior]
+                if field_behavior_pb2.REQUIRED in behaviors:
+                    required.append(field_desc.json_name)
+                    prop = properties[field_desc.json_name]
+                    if prop.get("type") == "array":
+                        prop["minItems"] = max(1, prop.get("minItems", 0))
+            if required:
+                definition.setdefault("allOf", []).append({"required": required})
+            for group in descriptor.oneofs:
+                if group.name not in {"content", "payload"}:
+                    continue
+                choices = [{"required": [member.json_name]} for member in group.fields]
+                definition.setdefault("allOf", []).append({"oneOf": choices})
 
     def _build_ref_mapping(self) -> dict[str, str]:
         """Build a mapping from external $ref values to definition names.
