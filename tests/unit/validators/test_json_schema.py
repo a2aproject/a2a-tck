@@ -5,10 +5,16 @@ from __future__ import annotations
 import json
 
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
+from tck.reporting.collector import CompatibilityCollector
+from tck.requirements.registry import get_requirement_by_id
+from tck.transport.http_json_client import HttpJsonResponse
 from tck.validators.json_schema import JSONSchemaValidator, ValidationResult
+from tck.validators.jsonrpc.response_validator import JsonRpcResponseValidator
+from tests.compatibility.core_operations import test_requirements as requirement_checks
 
 
 @pytest.fixture
@@ -72,6 +78,17 @@ class TestJSONSchemaValidatorInit:
         invalid_json.write_text("{ invalid json }")
         with pytest.raises(json.JSONDecodeError):
             JSONSchemaValidator(invalid_json)
+
+    def test_partial_schema(self, tmp_path: Path) -> None:
+        """Do not impose the bundled proto on a different Task definition."""
+        schema = {
+            "title": "A2A Protocol Schemas",
+            "version": "v1",
+            "definitions": {"Task": {"type": "object", "properties": {"id": {"type": "string"}}}},
+        }
+        path = tmp_path / "schema.json"
+        path.write_text(json.dumps(schema))
+        assert JSONSchemaValidator(path).validate({"id": "t"}, "Task").valid
 
 
 class TestJSONSchemaValidatorValidate:
@@ -181,22 +198,104 @@ class TestJSONSchemaValidatorValidate:
         assert any("Unknown schema reference" in error for error in result.errors)
 
 
+class TestSendMessageResponse:
+    """Validate the same nested definitions used by both JSON bindings."""
+
+    @pytest.mark.parametrize("requirement_id", ["CORE-SEND-001", "CORE-MULTI-003"])
+    def test_runner_rejects_missing_task_id(self, validator: JSONSchemaValidator, requirement_id: str) -> None:
+        """A successful transport response must still reach schema validation."""
+        payload = {"task": {"status": {"state": "TASK_STATE_WORKING"}}}
+        client = Mock(transport="http_json")
+        client.send_message.return_value = HttpJsonResponse(transport="http_json", success=True, raw_response=payload)
+        collector = CompatibilityCollector()
+        with pytest.raises(AssertionError, match="required property"):
+            requirement_checks.test_must_requirement(
+                "http_json", get_requirement_by_id(requirement_id), {"http_json": client}, {"http_json": validator}, collector, {}
+            )
+        result, = collector.get_results()
+        assert not result.passed and not result.skipped
+        assert any(error.startswith("$.task:") for error in result.errors)
+
+    @pytest.mark.parametrize(
+        ("payload", "path"),
+        [
+            ({}, "$:"),
+            (
+                {
+                    "task": {"id": "t", "status": {"state": "TASK_STATE_WORKING"}},
+                    "message": {"messageId": "m", "role": "ROLE_AGENT", "parts": [{"text": "ok"}]},
+                },
+                "$:",
+            ),
+            ({"task": {"status": {"state": "TASK_STATE_WORKING"}}}, "$.task:"),
+            ({"task": {"id": "t"}}, "$.task:"),
+            ({"task": {"id": "t", "status": {}}}, "$.task.status:"),
+            ({"message": {"role": "ROLE_AGENT", "parts": [{"text": "ok"}]}}, "$.message:"),
+            ({"message": {"messageId": "m", "parts": [{"text": "ok"}]}}, "$.message:"),
+            ({"message": {"messageId": "m", "role": "ROLE_AGENT"}}, "$.message:"),
+            ({"message": {"messageId": "m", "role": "ROLE_AGENT", "parts": []}}, "$.message.parts:"),
+        ],
+    )
+    def test_incomplete_or_ambiguous_payload(self, validator: JSONSchemaValidator, payload: dict, path: str) -> None:
+        """Report missing fields and ambiguous results at their JSON path."""
+        result = validator.validate(payload, "Send Message Response")
+        assert not result.valid
+        assert any(error.startswith(path) for error in result.errors)
+
+    @pytest.mark.parametrize(
+        ("artifact", "path"),
+        [
+            ({"parts": [{"text": "ok"}]}, "$.task.artifacts[0]:"),
+            ({"artifactId": "a"}, "$.task.artifacts[0]:"),
+            ({"artifactId": "a", "parts": []}, "$.task.artifacts[0].parts:"),
+            ({"artifactId": "a", "parts": [{"filename": "file"}]}, "$.task.artifacts[0].parts[0]:"),
+            ({"artifactId": "a", "parts": [{"text": "a", "url": "https://example.org"}]}, "$.task.artifacts[0].parts[0]:"),
+            ({"artifactId": "a", "parts": [{"text": "", "data": None}]}, "$.task.artifacts[0].parts[0]:"),
+        ],
+    )
+    def test_nested_artifact(self, validator: JSONSchemaValidator, artifact: dict, path: str) -> None:
+        """Keep the original path through the JSON-RPC envelope."""
+        task = {"id": "t", "status": {"state": "TASK_STATE_COMPLETED"}, "artifacts": [artifact]}
+        response = {"jsonrpc": "2.0", "id": 1, "result": {"task": task}}
+        result = JsonRpcResponseValidator(validator).validate(response, "Send Message Response")
+        assert not result.valid
+        assert any(error.startswith(path) for error in result.errors)
+
+    def test_oneof_checks_keys_not_truthiness(self, validator: JSONSchemaValidator) -> None:
+        """A single content field may hold a falsy value or arbitrary structured data."""
+        message = {
+            "messageId": "m",
+            "contextId": "ctx",
+            "role": "ROLE_AGENT",
+            "parts": [
+                {"text": ""},
+                {"raw": "YQ==", "mediaType": "text/plain"},
+                {"url": "https://example.org"},
+                {"data": False},
+                {"data": None},
+                {"data": {"Task": {}, "task": {}, "text": "a", "url": "b", "data": None}},
+            ],
+        }
+        result = validator.validate({"message": message}, "Send Message Response")
+        assert result.valid, result.errors
+
+
 class TestSchemaRefFormats:
     """Tests for different schema reference formats."""
 
     def test_definition_name(self, validator: JSONSchemaValidator) -> None:
         """Test using direct definition name."""
-        result = validator.validate({"id": "123"}, "Task")
+        result = validator.validate({"id": "123", "status": {"state": "TASK_STATE_WORKING"}}, "Task")
         assert result.valid is True
 
     def test_full_ref_format(self, validator: JSONSchemaValidator) -> None:
         """Test using #/definitions/... format."""
-        result = validator.validate({"id": "123"}, "#/definitions/Task")
+        result = validator.validate({"id": "123", "status": {"state": "TASK_STATE_WORKING"}}, "#/definitions/Task")
         assert result.valid is True
 
     def test_defs_format(self, validator: JSONSchemaValidator) -> None:
         """Test using #/$defs/... format (alias)."""
-        result = validator.validate({"id": "123"}, "#/$defs/Task")
+        result = validator.validate({"id": "123", "status": {"state": "TASK_STATE_WORKING"}}, "#/$defs/Task")
         assert result.valid is True
 
     def test_space_in_name(self, validator: JSONSchemaValidator) -> None:
@@ -248,10 +347,12 @@ class TestRefResolution:
         # Task.artifacts refs Artifact
         task = {
             "id": "task-123",
+            "status": {"state": "TASK_STATE_COMPLETED"},
             "artifacts": [
                 {
                     "artifactId": "artifact-1",
                     "name": "output",
+                    "parts": [{"text": "done"}],
                 },
             ],
         }
