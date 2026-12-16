@@ -53,6 +53,9 @@ _REQUIRED_FIELDS = {
     "defaultOutputModes",
 }
 
+# The generated JSON schema omits AgentInterface's REQUIRED annotations (Section 4.4.6).
+_REQUIRED_INTERFACE_FIELDS = {"url", "protocolBinding", "protocolVersion"}
+
 
 def _fail_msg(req: RequirementSpec, detail: str) -> str:
     return (
@@ -176,6 +179,10 @@ class TestAgentCardProtocol:
         json_validator: JSONSchemaValidator = validators["http_json"]
         errors = []
         for i, iface in enumerate(interfaces):
+            if isinstance(iface, dict):
+                missing = sorted(_REQUIRED_INTERFACE_FIELDS - iface.keys())
+                if missing:
+                    errors.append(f"Interface [{i}]: missing required fields: {', '.join(missing)}")
             result = json_validator.validate(iface, "Agent Interface")
             for err in result.errors:
                 errors.append(f"Interface [{i}]: {err}")

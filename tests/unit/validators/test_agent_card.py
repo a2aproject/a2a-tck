@@ -1,12 +1,57 @@
-"""Custom binding URI recommendations preserve their normative level."""
+"""Agent Card validation and compatibility reporting."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import pytest
 
 from tck.reporting.collector import CompatibilityCollector
 from tck.validators.agent_card import supports_input_media_type, uses_recommended_binding_identifier
+from tck.validators.json_schema import JSONSchemaValidator
 from tests.compatibility.agent_card import test_agent_card as card_checks
+
+
+_INTERFACE = {"url": "https://example.org/a2a", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}
+
+
+@pytest.fixture(scope="module")
+def interface_validators() -> dict[str, JSONSchemaValidator]:
+    """Use the same bundled schema as the compatibility checks."""
+    schema = Path(__file__).resolve().parents[3] / "specification" / "a2a.json"
+    return {"http_json": JSONSchemaValidator(schema)}
+
+
+@pytest.mark.parametrize("missing", [
+    ("url",),
+    ("protocolBinding",),
+    ("protocolVersion",),
+    ("url", "protocolBinding", "protocolVersion"),
+])
+def test_required_interface_fields(missing: tuple[str, ...], interface_validators: dict[str, JSONSchemaValidator]) -> None:
+    """A valid first interface must not hide missing fields in a later one."""
+    incomplete = {key: value for key, value in _INTERFACE.items() if key not in missing}
+    collector = CompatibilityCollector()
+    with pytest.raises(AssertionError, match="CARD-PROTO-002"):
+        card_checks.TestAgentCardProtocol().test_each_interface_validates_against_schema(
+            {"supportedInterfaces": [_INTERFACE, incomplete]}, interface_validators, collector,
+        )
+    result, = collector.get_results()
+    assert result.requirement_id == "CARD-PROTO-002"
+    assert not result.passed and not result.skipped
+    for field in missing:
+        assert any("Interface [1]" in error and field in error for error in result.errors)
+
+
+def test_interface_tenant_is_optional(interface_validators: dict[str, JSONSchemaValidator]) -> None:
+    """Standard and custom interfaces may declare a tenant or omit it."""
+    custom = {**_INTERFACE, "protocolBinding": "urn:example:binding:v1", "tenant": "example"}
+    collector = CompatibilityCollector()
+    card_checks.TestAgentCardProtocol().test_each_interface_validates_against_schema(
+        {"supportedInterfaces": [_INTERFACE, custom]}, interface_validators, collector,
+    )
+    result, = collector.get_results()
+    assert result.passed and not result.skipped
 
 
 @pytest.mark.parametrize("binding", ["https://example.org/bindings/v1", "urn:example:binding:v1"])
