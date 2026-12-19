@@ -49,7 +49,7 @@ resolves the other way. Every vector below is independent of that question and s
 
 The design doc estimated 56 vectors and 11 rejects for these five groups; the table above and
 MANIFEST.json carry the live count. Real oracle runs against real inputs changed two of the
-estimated numbers. A4 has 15 accept vectors, not 14. A second astral-plane
+estimated numbers. A4 has 15 vectors, not 14. A second astral-plane
 character next to the first turned out to be a distinct, useful case, so it stayed. A5 has 3 rejects,
 not 4. NaN and positive or negative infinity are the only JSON number values with no ECMAScript
 Number toString form at all. Every finite double has one, so a fourth legitimate reject case for
@@ -161,8 +161,8 @@ different value.
 ## Signing
 
 This corpus is not signed yet, but the design is not hypothetical. agent-evidence-vectors publishes
-it at tag v0.12.0: https://github.com/probityai/agent-evidence-vectors. A digest list covers every
-vector. It is signed offline with a static Ed25519 key committed beside the corpus, and an RFC 3161
+it from tag v0.18.0, the first tag that carries this corpus:
+https://github.com/probityai/agent-evidence-vectors. A digest list covers every vector. It is signed offline with a static Ed25519 key committed beside the corpus, and an RFC 3161
 authority timestamps it. Nothing goes to a transparency log, so a consumer verifies offline. If
 signing lands here, that is the shape to copy.
 
