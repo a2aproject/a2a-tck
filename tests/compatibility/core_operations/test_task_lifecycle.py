@@ -324,17 +324,20 @@ class TestMultiTurn:
         """CORE-MULTI-006: SendMessage with taskId + wrong contextId returns error."""
         req = CORE_MULTI_006
         client = get_client(transport_clients, transport, compatibility_collector=compatibility_collector, req=req)
-        # A terminal task rejects any message, so use one that still accepts
-        # messages: the only reason left to reject is the contextId mismatch.
+        # A terminal task rejects any message, and an agent may reject a contextId
+        # it doesn't know. Use a task that still accepts messages and the context
+        # of another one: the only reason left to reject is the mismatch.
         info = create_working_task(client)
+        wrong_context = create_working_task(client).context_id
+        if not wrong_context or wrong_context == info.context_id:
+            wrong_context = tck_id("wrong-context")
 
-        # Send with a deliberately wrong contextId
         msg = {
             "role": "ROLE_USER",
             "parts": [{"text": "Mismatched context test"}],
             "messageId": tck_id("mismatch"),
             "taskId": info.task_id,
-            "contextId": tck_id("wrong-context"),
+            "contextId": wrong_context,
         }
         response = client.send_message(message=msg)
 
