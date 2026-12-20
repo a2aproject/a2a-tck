@@ -47,8 +47,9 @@ def _extract_error(response: httpx.Response) -> str:
         body = response.json()
         if isinstance(body, dict) and "error" in body:
             error = body["error"]
-            message = error.get("message", "")
-            return f"[{response.status_code}] {message}" if message else f"[{response.status_code}]"
+            if isinstance(error, dict):
+                message = error.get("message", "")
+                return f"[{response.status_code}] {message}" if message else f"[{response.status_code}]"
     except (json.JSONDecodeError, ValueError, httpx.StreamError):
         # httpx.StreamError (e.g. ResponseNotRead) is raised when the body of a
         # streamed response has not been read; fall through to .text below,
@@ -152,7 +153,16 @@ class HttpJsonClient(BaseTransportClient):
                     headers=resp_headers,
                     status_code=response.status_code,
                 )
-            body = response.json() if response.content else {}
+            try:
+                body = response.json() if response.content else {}
+            except (json.JSONDecodeError, ValueError):
+                return HttpJsonResponse(
+                    transport=self.transport,
+                    success=False,
+                    raw_response=response,
+                    headers=resp_headers,
+                    status_code=response.status_code,
+                )
             return HttpJsonResponse(
                 transport=self.transport,
                 success=True,

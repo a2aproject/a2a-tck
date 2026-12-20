@@ -497,3 +497,49 @@ def test_invalid_json_error_body_is_reported_without_crashing() -> None:
             assert "Invalid AIP-193" in result.message
         finally:
             client.close()
+
+
+@pytest.mark.parametrize("error_value", ["boom", None, [], 42])
+def test_non_object_error_field_does_not_crash_extract_error(error_value: object) -> None:
+    """Malformed HTTP+JSON error bodies with a non-dict error field still yield a diagnostic string."""
+    class NonObjectErrorHandler(_ErrorHandler):
+        def response_body(self) -> bytes:
+            return json.dumps({"error": error_value}).encode()
+
+    with _running_server(NonObjectErrorHandler) as url:
+        client = HttpJsonClient(url)
+        try:
+            response = client.get_task(id="non-object-error")
+            assert response.success is False
+            assert response.status_code == _STATUS_BAD_REQUEST
+            error = response.error
+            assert isinstance(error, str)
+            assert error.startswith(f"[{_STATUS_BAD_REQUEST}]")
+            assert json.dumps(error_value) in error
+        finally:
+            client.close()
+
+
+def test_invalid_json_success_body_returns_failed_response() -> None:
+    """A 2xx response with non-JSON content returns a failed response preserving the body."""
+    status_ok = 200
+
+    class HtmlSuccessHandler(_ErrorHandler):
+        status_code = status_ok
+
+        def response_body(self) -> bytes:
+            return b"<html>not json</html>"
+
+    with _running_server(HtmlSuccessHandler) as url:
+        client = HttpJsonClient(url)
+        try:
+            response = client.get_task(id="html-success")
+            assert response.success is False
+            assert response.status_code == status_ok
+            assert response.error_code == status_ok
+            error = response.error
+            assert isinstance(error, str)
+            assert error.startswith(f"[{status_ok}]")
+            assert "<html>not json</html>" in error
+        finally:
+            client.close()
