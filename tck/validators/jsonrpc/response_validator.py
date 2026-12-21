@@ -60,11 +60,17 @@ class JsonRpcResponseValidator:
 
         # An error response should not be schema-validated
         if "error" in response:
-            errors.append(
-                f"$.error: JSON-RPC error response "
-                f"(code={response['error'].get('code')}, "
-                f"message={response['error'].get('message')!r})"
-            )
+            error = response["error"]
+            if isinstance(error, dict):
+                errors.append(
+                    f"$.error: JSON-RPC error response "
+                    f"(code={error.get('code')}, "
+                    f"message={error.get('message')!r})"
+                )
+            else:
+                errors.append(
+                    f"$.error: malformed JSON-RPC error field (expected object, got {error!r})"
+                )
             return ValidationResult(
                 valid=False, errors=errors, schema_ref=schema_ref
             )
