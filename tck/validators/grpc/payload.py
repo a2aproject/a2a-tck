@@ -155,3 +155,31 @@ def validate_message_response_contains_field(
     if value is None:
         return [f"Response must include '{field}'"]
     return []
+
+
+def _extract_payload(msg: Any) -> Any | None:
+    """Return the active SendMessageResponse payload, or msg without a payload oneof."""
+    try:
+        payload = msg.WhichOneof("payload")
+    except (ValueError, AttributeError):
+        return msg
+    if payload == "task":
+        return msg.task
+    if payload == "message":
+        return msg.message
+    return None
+
+
+def validate_message_response_field_equals(
+    response: Any,
+    field: str,
+    expected: Any,
+) -> list[str]:
+    """Validate a field value in a SendMessageResponse."""
+    inner = _extract_payload(response.raw_response)
+    if inner is None:
+        return [f"Expected response field '{field}' to equal '{expected}', got 'None'"]
+    actual = getattr(inner, field, None)
+    if actual != expected:
+        return [f"Expected response field '{field}' to equal '{expected}', got '{actual}'"]
+    return []
