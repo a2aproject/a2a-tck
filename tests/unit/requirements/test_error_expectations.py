@@ -111,6 +111,12 @@ def test_core_multi_002a_allows_rejection_without_exact_code(
                 task=a2a_pb2.Task(context_id=context_id),
             ),
         ),
+        (
+            "grpc",
+            lambda context_id: a2a_pb2.SendMessageResponse(
+                message=a2a_pb2.Message(context_id=context_id),
+            ),
+        ),
     ],
 )
 def test_core_multi_002a_accepts_preserved_context_id(
@@ -146,6 +152,31 @@ def test_core_multi_002a_rejects_replaced_context_id() -> None:
         requirement,
         {},
     ) == [f"Expected response field 'contextId' to equal '{expected}', got 'server-generated-replacement'"]
+
+
+def test_core_multi_002a_rejects_empty_grpc_payload() -> None:
+    """CORE-MULTI-002a must fail when a gRPC SendMessageResponse sets no payload."""
+    requirement = _requirement("CORE-MULTI-002a")
+    expected = requirement.sample_input["message"]["contextId"]
+
+    assert _validate_response(
+        _response(success=True, raw_response=a2a_pb2.SendMessageResponse()),
+        "grpc",
+        requirement,
+        {},
+    ) == [f"Expected response field 'context_id' to equal '{expected}', got 'None'"]
+
+
+def test_core_multi_002a_rejects_failure_without_error_code() -> None:
+    """CORE-MULTI-002a must not treat a transport failure with no error code as rejection."""
+    requirement = _requirement("CORE-MULTI-002a")
+
+    assert _validate_response(
+        _response(success=False, error_code=None),
+        "grpc",
+        requirement,
+        {},
+    ) == ["Operation failed without an A2A error response"]
 
 
 def test_dispatched_error_requirements_declare_error_expectations() -> None:
