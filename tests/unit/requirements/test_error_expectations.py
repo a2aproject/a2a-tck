@@ -5,10 +5,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+import grpc
 import pytest
 
+from google.protobuf.any_pb2 import Any as ProtoAny
+from google.rpc import error_details_pb2, status_pb2
+
 from specification.generated import a2a_pb2
-from tck.requirements.base import CONTENT_TYPE_NOT_SUPPORTED_ERROR
+from tck.requirements.base import A2A_ERROR_DOMAIN, CONTENT_TYPE_NOT_SUPPORTED_ERROR
 from tck.requirements.core_operations import CORE_OPERATIONS_REQUIREMENTS
 from tests.compatibility.core_operations.test_requirements import _validate_response
 
@@ -22,6 +26,7 @@ def _response(
     *,
     success: bool,
     error_code: int | str | None = None,
+    status_code: int | None = None,
     raw_response: Any = None,
 ) -> SimpleNamespace:
     """Build the response surface used by the generic requirement validator."""
@@ -29,8 +34,64 @@ def _response(
         success=success,
         error=None if success else "rejected",
         error_code=error_code,
+        status_code=status_code,
         raw_response={} if raw_response is None else raw_response,
     )
+
+
+class _FakeRpcError:
+    """Minimal gRPC RpcError surface carrying binary status details."""
+
+    def __init__(self, status_name: str, reason: str) -> None:
+        self._code = grpc.StatusCode[status_name]
+        detail = ProtoAny()
+        detail.Pack(error_details_pb2.ErrorInfo(reason=reason, domain=A2A_ERROR_DOMAIN))
+        self._details = status_pb2.Status(
+            code=self._code.value[0],
+            message="rejected",
+            details=[detail],
+        ).SerializeToString()
+
+    def code(self) -> grpc.StatusCode:
+        """Return the mocked gRPC status code."""
+        return self._code
+
+    def trailing_metadata(self) -> tuple[tuple[str, bytes], ...]:
+        """Return trailing metadata containing serialized status details."""
+        return (("grpc-status-details-bin", self._details),)
+
+
+def _error_response(transport: str, error_code: int | str, reason: str) -> SimpleNamespace:
+    """Build a failing transport response compatible with strict error validators."""
+    if transport == "http_json":
+        assert isinstance(error_code, int)
+        return _response(
+            success=False,
+            error_code=error_code,
+            status_code=error_code,
+            raw_response={
+                "error": {
+                    "code": error_code,
+                    "status": "INVALID_ARGUMENT",
+                    "message": "rejected",
+                    "details": [
+                        {
+                            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                            "reason": reason,
+                            "domain": A2A_ERROR_DOMAIN,
+                        },
+                    ],
+                },
+            },
+        )
+    if transport == "grpc":
+        assert isinstance(error_code, str)
+        return _response(
+            success=False,
+            error_code=error_code,
+            raw_response=_FakeRpcError(error_code, reason),
+        )
+    return _response(success=False, error_code=error_code)
 
 
 @pytest.mark.parametrize(
@@ -51,7 +112,7 @@ def test_core_send_003_requires_content_type_not_supported_error(
     assert requirement.expected_error is CONTENT_TYPE_NOT_SUPPORTED_ERROR
     assert (
         _validate_response(
-            _response(success=False, error_code=error_code),
+            _error_response(transport, error_code, "CONTENT_TYPE_NOT_SUPPORTED"),
             transport,
             requirement,
             {},
