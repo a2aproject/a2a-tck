@@ -107,6 +107,15 @@ def get_artifact_parts(artifact: Any) -> list[Any]:
 # ---------------------------------------------------------------------------
 
 
+def _extract_task(msg: Any) -> Any | None:
+    """Return the Task from a SendMessageResponse payload or a direct Task proto."""
+    try:
+        payload = msg.WhichOneof("payload")
+    except (ValueError, AttributeError):
+        return msg if hasattr(msg, "status") else None
+    return msg.task if payload == "task" else None
+
+
 def validate_task_state(response: Any, expected: TaskStateBinding) -> list[str]:
     """Validate that the task in a SendMessageResponse has the expected state.
 
@@ -120,7 +129,7 @@ def validate_task_state(response: Any, expected: TaskStateBinding) -> list[str]:
     msg = response.raw_response
     expected_name = a2a_pb2.TaskState.Name(expected.grpc_value)
     # SendMessageResponse has a "payload" oneof.
-    task = getattr(msg, "task", None)
+    task = _extract_task(msg)
     if task is None:
         return [f"Response does not contain a task, cannot check state '{expected_name}'"]
     actual = task.status.state
@@ -139,8 +148,9 @@ def validate_message_response_contains_field(
     """Validate that a field is present in the SendMessageResponse.
 
     The gRPC response for SendMessage is a ``SendMessageResponse`` protobuf
-    with a ``task`` or ``message`` oneof field.  The field is looked up in
-    the inner object first, then on the top-level response.
+    with a ``task`` or ``message`` oneof field.  The field is looked up on
+    the active payload, or directly on ``raw_response`` when it has no
+    ``payload`` oneof.
 
     Args:
         response: The transport response object with a ``raw_response`` protobuf message.
@@ -150,8 +160,18 @@ def validate_message_response_contains_field(
         A list of error strings (empty if the field is present).
     """
     msg = response.raw_response
-    inner = getattr(msg, "task", None) or getattr(msg, "message", None) or msg
+    try:
+        payload = msg.WhichOneof("payload")
+    except (ValueError, AttributeError):
+        inner = msg
+    else:
+        if payload == "task":
+            inner = msg.task
+        elif payload == "message":
+            inner = msg.message
+        else:
+            return [f"Response must include '{field}'"]
     value = getattr(inner, field, None)
-    if value is None:
+    if value is None or value == "":
         return [f"Response must include '{field}'"]
     return []
