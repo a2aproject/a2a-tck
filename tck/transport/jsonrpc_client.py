@@ -29,15 +29,22 @@ class _JsonRpcResponseMixin:
     @property
     def error(self) -> str | None:
         if isinstance(self.raw_response, dict) and "error" in self.raw_response:
-            return self.raw_response["error"].get("message", str(self.raw_response["error"]))
+            error = self.raw_response["error"]
+            if isinstance(error, dict):
+                return error.get("message", str(error))
+            return str(error)
         if isinstance(self.raw_response, Exception):
             return str(self.raw_response)
+        if isinstance(self.raw_response, str) and self.raw_response:
+            return self.raw_response
         return None
 
     @property
     def error_code(self) -> int | str | None:
         if isinstance(self.raw_response, dict) and "error" in self.raw_response:
-            return self.raw_response["error"].get("code")
+            error = self.raw_response["error"]
+            if isinstance(error, dict):
+                return error.get("code")
         return None
 
     @property
@@ -107,11 +114,14 @@ class JsonRpcClient(BaseTransportClient):
                 json=payload,
                 headers={"Content-Type": "application/json"},
             )
-            body = response.json()
+            try:
+                body = response.json()
+            except ValueError:
+                body = response.text
             resp_headers = dict(response.headers)
             return JsonRpcResponse(
                 transport=self.transport,
-                success="error" not in body,
+                success=isinstance(body, dict) and "error" not in body,
                 raw_response=body,
                 headers=resp_headers,
                 status_code=response.status_code,
