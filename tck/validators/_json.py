@@ -26,7 +26,8 @@ def extract_artifacts(result: dict[str, Any]) -> list[Any]:
     """Extract artifacts from an unwrapped SendMessageResponse dict."""
     task = result.get("task", {})
     if isinstance(task, dict):
-        return task.get("artifacts", [])
+        artifacts = task.get("artifacts", [])
+        return artifacts if isinstance(artifacts, list) else []
     return []
 
 
@@ -39,7 +40,8 @@ def extract_history(result: dict[str, Any]) -> list[Any]:
     """Extract history messages from an unwrapped response dict."""
     task = result.get("task", result)
     if isinstance(task, dict):
-        return task.get("history", [])
+        history = task.get("history", [])
+        return history if isinstance(history, list) else []
     return []
 
 
@@ -51,7 +53,8 @@ def extract_history(result: dict[str, Any]) -> list[Any]:
 def get_message_parts(message: Any) -> list[Any]:
     """Extract parts from a JSON message dict."""
     if isinstance(message, dict):
-        return message.get("parts", [])
+        parts = message.get("parts", [])
+        return parts if isinstance(parts, list) else []
     return []
 
 
@@ -64,7 +67,7 @@ def get_part_type(part: Any) -> str | None:
     """Determine which oneof content variant is set on a Part."""
     if isinstance(part, dict):
         for key in ("text", "raw", "url", "data"):
-            if part.get(key):
+            if key in part and part[key] is not None:
                 return key
     return None
 
@@ -112,7 +115,8 @@ def get_artifact_id(artifact: Any) -> str | None:
 def get_artifact_parts(artifact: Any) -> list[Any]:
     """Extract parts from an Artifact."""
     if isinstance(artifact, dict):
-        return artifact.get("parts", [])
+        parts = artifact.get("parts", [])
+        return parts if isinstance(parts, list) else []
     return []
 
 
@@ -130,7 +134,10 @@ def validate_task_state(
     task = result.get("task")
     if not isinstance(task, dict):
         return [f"{error_prefix} does not contain a task, cannot check state '{expected.json_value}'"]
-    actual = task.get("status", {}).get("state", "")
+    status = task.get("status")
+    if not isinstance(status, dict):
+        return [f"{error_prefix} does not contain a valid task status, cannot check state '{expected.json_value}'"]
+    actual = status.get("state", "")
     if actual != expected.json_value:
         return [f"Expected task state '{expected.json_value}' but got '{actual}'"]
     return []
@@ -142,7 +149,14 @@ def validate_message_response_contains_field(
     error_prefix: str = "Response",
 ) -> list[str]:
     """Validate that a field is present in an unwrapped response dict."""
-    inner = result.get("task") or result.get("message") or result
+    if "task" in result and result["task"] is not None:
+        inner = result["task"]
+    elif "message" in result and result["message"] is not None:
+        inner = result["message"]
+    else:
+        inner = result
+    if not isinstance(inner, dict):
+        return [f"{error_prefix} payload must be a JSON object, cannot check for '{field}'"]
     if inner.get(field) is None:
         return [f"{error_prefix} must include '{field}'"]
     return []
