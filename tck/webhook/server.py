@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import json
 import threading
+import time
 
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -83,6 +84,7 @@ class WebhookReceiver:
                     length = int(headers.get("content-length", "0"))
                 except (ValueError, TypeError):
                     length = 0
+                length = max(length, 0)
                 body = self.rfile.read(length) if length else b""
                 req = WebhookRequest(
                     method="POST",
@@ -117,23 +119,33 @@ class WebhookReceiver:
             self._requests.clear()
             self._request_event.clear()
 
+    def _pop_request_locked(self) -> WebhookRequest | None:
+        """Pop the oldest queued request while holding ``_lock`` and keep event state in sync."""
+        if not self._requests:
+            return None
+        req = self._requests.pop(0)
+        if not self._requests:
+            self._request_event.clear()
+        return req
+
     def wait_for_request(self, timeout: float = 10) -> WebhookRequest | None:
         """Block until a request arrives or *timeout* seconds elapse.
 
         Each call consumes the oldest queued request so that sequential
         calls return successive webhook deliveries.
         """
-        with self._lock:
-            if self._requests:
-                return self._requests.pop(0)
-        self._request_event.wait(timeout=timeout)
-        with self._lock:
-            if not self._requests:
+        deadline = time.monotonic() + timeout
+        while True:
+            with self._lock:
+                req = self._pop_request_locked()
+                if req is not None:
+                    return req
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 return None
-            req = self._requests.pop(0)
-            if not self._requests:
-                self._request_event.clear()
-            return req
+            if not self._request_event.wait(timeout=remaining):
+                with self._lock:
+                    return self._pop_request_locked()
 
     def get_requests(self) -> list[WebhookRequest]:
         """Return a copy of all captured requests."""
