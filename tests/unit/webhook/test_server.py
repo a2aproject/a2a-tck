@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import socket
+import threading
+import time
 
 import httpx
 
@@ -162,5 +165,63 @@ class TestWebhookReceiver:
             assert len(requests) == num_requests
             for i, req in enumerate(requests):
                 assert req.json_body["index"] == i
+        finally:
+            receiver.stop()
+
+    def test_wait_for_request_clears_event_on_fast_path(self) -> None:
+        """Draining queued requests via the fast path still waits for the next delivery."""
+        receiver = WebhookReceiver()
+        receiver.record_request(WebhookRequest(method="POST", path="/webhook", headers={}, body=b'{"n": 1}'))
+        receiver.record_request(WebhookRequest(method="POST", path="/webhook", headers={}, body=b'{"n": 2}'))
+
+        r1 = receiver.wait_for_request(timeout=1)
+        r2 = receiver.wait_for_request(timeout=1)
+        assert r1 is not None and r1.json_body == {"n": 1}
+        assert r2 is not None and r2.json_body == {"n": 2}
+
+        arrived = threading.Event()
+
+        def _deliver() -> None:
+            time.sleep(0.05)
+            arrived.set()
+            receiver.record_request(WebhookRequest(method="POST", path="/webhook", headers={}, body=b'{"n": 3}'))
+
+        sender = threading.Thread(target=_deliver)
+        sender.start()
+        try:
+            r3 = receiver.wait_for_request(timeout=2)
+            assert arrived.is_set()
+            assert r3 is not None and r3.json_body == {"n": 3}
+        finally:
+            sender.join(timeout=2)
+
+    def test_wait_for_request_does_not_return_early_on_stale_event(self) -> None:
+        """Even if timeout expires with no queued request, wait_for_request waits the full timeout."""
+        receiver = WebhookReceiver()
+        receiver.record_request(WebhookRequest(method="POST", path="/webhook", headers={}, body=b'{"n": 1}'))
+        assert receiver.wait_for_request(timeout=1) is not None
+
+        min_wait_s = 0.08
+        start = time.monotonic()
+        assert receiver.wait_for_request(timeout=0.1) is None
+        assert (time.monotonic() - start) >= min_wait_s
+
+    def test_negative_content_length_does_not_hang(self) -> None:
+        """A negative Content-Length header is treated as an empty body instead of reading to EOF."""
+        receiver = WebhookReceiver()
+        receiver.start()
+        try:
+            with socket.create_connection(("127.0.0.1", receiver.port), timeout=2) as sock:
+                sock.sendall(
+                    b"POST /webhook HTTP/1.1\r\n"
+                    b"Host: localhost\r\n"
+                    b"Content-Length: -1\r\n"
+                    b"Connection: keep-alive\r\n\r\n"
+                )
+                status_line = sock.recv(1024).splitlines()[0]
+            assert b"200" in status_line
+            req = receiver.wait_for_request(timeout=2)
+            assert req is not None
+            assert req.body == b""
         finally:
             receiver.stop()
